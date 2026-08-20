@@ -110,7 +110,7 @@ export default function ProjectsPage() {
 
   return (
     <main className="min-h-screen bg-gray-50 text-slate-800">
-      <div className="mx-auto max-w-6xl px-6 py-8">
+      <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
         <header className="mb-6 flex flex-col gap-3 border-b border-gray-200 pb-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-bold text-blue-900">Project Library</h1>
@@ -122,8 +122,8 @@ export default function ProjectsPage() {
           </div>
         </header>
 
-        <div className="grid gap-6 lg:grid-cols-[460px_1fr]">
-          <form onSubmit={handleSubmit} className="grid gap-5 rounded-md border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(340px,420px)_minmax(0,1fr)]">
+          <form onSubmit={handleSubmit} className="grid min-w-0 gap-5 rounded-md border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-6 lg:self-start lg:p-6">
             <div className="border-b border-slate-100 pb-4">
               <h2 className="text-lg font-bold text-slate-900">Add Project</h2>
               <p className="text-sm text-slate-500">Save reusable content for future terms and reports.</p>
@@ -155,23 +155,23 @@ export default function ProjectsPage() {
             <div>
               <label className="mb-1 block text-sm font-semibold">Project Image</label>
               <div className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-4">
-              <input
-                type="file"
-                accept="image/*"
-                className="mb-3 w-full rounded-md border border-slate-300 bg-white p-2 text-sm outline-none"
-                disabled={isUploading}
-                onChange={(event) => handleImageUpload(event.target.files?.[0])}
-              />
-              <input
-                className={inputClass}
-                placeholder="Uploaded image URL"
-                value={form.image}
-                onChange={(event) => setForm((previous) => ({ ...previous, image: event.target.value }))}
-              />
-              {form.image ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img className="mt-2 h-24 w-36 rounded object-cover" src={form.image} alt="" />
-              ) : null}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="mb-3 w-full rounded-md border border-slate-300 bg-white p-2 text-sm outline-none"
+                  disabled={isUploading}
+                  onChange={(event) => handleImageUpload(event.target.files?.[0])}
+                />
+                <input
+                  className={inputClass}
+                  placeholder="Uploaded image URL"
+                  value={form.image}
+                  onChange={(event) => setForm((previous) => ({ ...previous, image: event.target.value }))}
+                />
+                {form.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img className="mt-2 h-24 w-36 rounded object-cover" src={form.image} alt="" />
+                ) : null}
               </div>
             </div>
             <div>
@@ -183,8 +183,8 @@ export default function ProjectsPage() {
                 onChange={(event) => setForm((previous) => ({ ...previous, tags: event.target.value }))}
               />
             </div>
-            <div className="flex items-center justify-between border-t border-gray-100 pt-4">
-              <span className="text-sm font-semibold text-slate-600">{status}</span>
+            <div className="flex flex-col gap-3 border-t border-gray-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <span className="min-h-5 text-sm font-semibold text-slate-600">{status}</span>
               <button
                 className="h-10 rounded-md bg-blue-900 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:bg-gray-400"
                 disabled={isSaving || isUploading}
@@ -194,9 +194,9 @@ export default function ProjectsPage() {
             </div>
           </form>
 
-          <section className="grid content-start gap-3">
+          <section className="grid min-w-0 content-start gap-3">
             <div className="rounded-md border border-slate-200 bg-white p-4 shadow-sm">
-              <div className="mb-3 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="mb-3 flex flex-col gap-2 border-b border-slate-100 pb-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">Saved Projects</h2>
                   <p className="text-sm text-slate-500">{filteredProjects.length} of {projects.length} projects</p>
@@ -215,7 +215,7 @@ export default function ProjectsPage() {
               const isExpanded = expandedProjectId === project.id;
 
               return (
-              <article key={project.id} className="overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm">
+                <article key={project.id} className="min-w-0 overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm">
                 <button
                   type="button"
                   className="flex w-full items-center justify-between gap-4 p-4 text-left transition hover:bg-slate-50"
@@ -231,17 +231,17 @@ export default function ProjectsPage() {
                   </span>
                 </button>
 
-                {isExpanded ? (
-                <div className="border-t border-slate-100 p-4">
-                  <div className="grid gap-4 sm:grid-cols-[1fr_140px]">
-                    <div className="grid gap-4">
+                  {isExpanded ? (
+                    <div className="border-t border-slate-100 p-4">
+                      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_180px]">
+                        <div className="grid min-w-0 gap-4">
                       <div>
                         <h3 className="text-xs font-bold uppercase text-slate-500">Overview</h3>
-                        <p className="mt-1 text-sm leading-6 text-slate-700">{project.desc}</p>
+                        <p className="mt-1 break-words text-sm leading-6 text-slate-700">{project.desc}</p>
                       </div>
                       <div>
                         <h3 className="text-xs font-bold uppercase text-slate-500">Achievement</h3>
-                        <p className="mt-1 text-sm leading-6 text-slate-700">{project.achievement}</p>
+                        <p className="mt-1 break-words text-sm leading-6 text-slate-700">{project.achievement}</p>
                       </div>
                       {project.tags?.length ? (
                         <div className="flex flex-wrap gap-2">
@@ -255,15 +255,15 @@ export default function ProjectsPage() {
                     </div>
                     {project.image ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img className="h-28 w-full rounded-md object-cover sm:h-32" src={project.image} alt="" />
+                      <img className="h-40 w-full rounded-md object-cover lg:h-36" src={project.image} alt="" />
                     ) : (
-                      <div className="flex h-28 items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 text-xs font-semibold text-slate-400 sm:h-32">
+                      <div className="flex h-40 items-center justify-center rounded-md border border-dashed border-slate-300 bg-slate-50 text-xs font-semibold text-slate-400 lg:h-36">
                         No image
                       </div>
                     )}
                   </div>
-                </div>
-                ) : null}
+                    </div>
+                  ) : null}
               </article>
               );
             })}
