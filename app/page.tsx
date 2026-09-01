@@ -65,6 +65,7 @@ export default function Home() {
   const [resetPassword, setResetPassword] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
+  const [isLoadingAuth, setIsLoadingAuth] = useState(true);
 
   const availableClasses = useMemo(() => getClassesBySchool(selectedSchoolId), [selectedSchoolId]);
   const selectedSchool = getSchoolById(selectedSchoolId) ?? schools[0];
@@ -103,7 +104,8 @@ export default function Home() {
           }
         }
       })
-      .catch(() => router.push("/login"));
+      .catch(() => router.push("/login"))
+      .finally(() => setIsLoadingAuth(false));
   }, [router]);
 
   useEffect(() => {
@@ -300,6 +302,14 @@ export default function Home() {
       images: selectedProjects.map((project) => project.image).filter(Boolean),
     },
   };
+
+  if (isLoadingAuth) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-gray-50 text-slate-800">
+        <div className="text-center text-sm font-semibold text-slate-600">Loading YEP Reports...</div>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-screen bg-gray-50 text-slate-800">
