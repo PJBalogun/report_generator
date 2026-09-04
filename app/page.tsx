@@ -331,6 +331,11 @@ export default function Home() {
                 Download Password CSV
               </a>
             ) : null}
+            {currentUser?.role === "admin" ? (
+              <Link className="underline" href="/import">
+                Import Results
+              </Link>
+            ) : null}
             <button className="font-semibold text-blue-700 underline" type="button" onClick={logout}>
               Logout
             </button>
