@@ -47,7 +47,7 @@ const ScoreChart = ({ scores }) => {
   const minScore = 0;
   const yAxisValues = [0, 5, 10, 15, 20];
   const data = [
-    { label: 'CW', val: scores.cw },
+    { label: 'Classwork', val: scores.cw },
     { label: 'U', val: scores.understanding },
     { label: 'C', val: scores.creativity },
     { label: 'T', val: scores.teamwork },
@@ -127,7 +127,7 @@ export const ReportDocument = ({ data }) => {
                 </View>
                 <View style={styles.scoreSection}>
                     <View style={styles.scoreRow}>
-                        <Text style={styles.scoreText}>Class Work (CW) – {scores.cw}</Text>
+                        <Text style={styles.scoreText}>Classwork - {scores.cw}</Text>
                         <Text style={styles.scoreText}>Understanding(U) - {scores.understanding}</Text>
                     </View>
                     <View style={styles.scoreRow}>

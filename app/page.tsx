@@ -30,6 +30,13 @@ const initialSchool = schools[0];
 const initialClass = initialSchool ? getClassesBySchool(initialSchool.id)[0] : undefined;
 const sessionOptions = ["2025/2026", "2026/2027", "2027/2028", "2028/2029", "2029/2030", "2030/2031"];
 const scoreKeys = ["cw", "understanding", "creativity", "teamwork", "assignment"] as const;
+const scoreLabels: Record<(typeof scoreKeys)[number], string> = {
+  cw: "Classwork",
+  understanding: "Understanding",
+  creativity: "Creativity",
+  teamwork: "Teamwork",
+  assignment: "Assignment",
+};
 const fallbackScores: Result = {
   cw: 0,
   understanding: 0,
@@ -417,9 +424,9 @@ export default function Home() {
           </div>
 
           <div className="overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm">
-            <div className="grid min-w-[760px] grid-cols-[1.6fr_repeat(5,70px)_90px_76px] items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs font-bold uppercase text-slate-500">
+            <div className="grid min-w-[790px] grid-cols-[1.6fr_100px_repeat(4,70px)_90px_76px] items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs font-bold uppercase text-slate-500">
               <span>Student</span>
-              <span className="text-center">CW</span>
+              <span className="text-center">Classwork</span>
               <span className="text-center">U</span>
               <span className="text-center">C</span>
               <span className="text-center">T</span>
@@ -436,7 +443,7 @@ export default function Home() {
                   return (
                     <div
                       key={student.id}
-                      className={`grid grid-cols-[1.6fr_repeat(5,70px)_90px_76px] items-center gap-3 px-4 py-3 text-sm transition ${isSelected ? "bg-blue-50" : "bg-white hover:bg-slate-50"}`}
+                      className={`grid min-w-[790px] grid-cols-[1.6fr_100px_repeat(4,70px)_90px_76px] items-center gap-3 px-4 py-3 text-sm transition ${isSelected ? "bg-blue-50" : "bg-white hover:bg-slate-50"}`}
                     >
                       <button
                         className="min-w-0 text-left"
@@ -539,7 +546,7 @@ export default function Home() {
               <div className="grid gap-3 sm:grid-cols-5">
                 {scoreKeys.map((key) => (
                   <div key={key}>
-                    <label className="mb-1 block text-[10px] font-bold uppercase text-gray-500">{key}</label>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-gray-500">{scoreLabels[key]}</label>
                     <input
                       type="number"
                       min="0"

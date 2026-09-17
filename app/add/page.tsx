@@ -10,6 +10,13 @@ const schools = getSchools();
 const firstSchool = schools[0];
 const firstClass = firstSchool ? getClassesBySchool(firstSchool.id)[0] : undefined;
 const scoreKeys = ["cw", "understanding", "creativity", "teamwork", "assignment"] as const;
+const scoreLabels: Record<(typeof scoreKeys)[number], string> = {
+  cw: "Classwork",
+  understanding: "Understanding",
+  creativity: "Creativity",
+  teamwork: "Teamwork",
+  assignment: "Assignment",
+};
 const sessionOptions = ["2025/2026", "2026/2027", "2027/2028", "2028/2029", "2029/2030", "2030/2031"];
 
 type ResultForm = Record<keyof Result, string>;
@@ -253,7 +260,7 @@ export default function AddStudentPage() {
             <div className="grid gap-3 rounded-md border border-slate-200 bg-slate-50 p-4 sm:grid-cols-5">
               {scoreKeys.map((key) => (
                 <div key={key}>
-                  <label className="mb-1 block text-[10px] font-bold uppercase text-gray-500">{key}</label>
+                  <label className="mb-1 block text-[10px] font-bold uppercase text-gray-500">{scoreLabels[key]}</label>
                   <input
                     type="number"
                     min="0"
