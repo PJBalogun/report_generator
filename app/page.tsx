@@ -19,16 +19,18 @@ import {
   getSchools,
 } from "../lib/database";
 import { SessionUser } from "../lib/auth-types";
+import { DEFAULT_SESSION, preferredSession, SESSION_OPTIONS } from "../lib/session-options";
 
 const PDFView = dynamic(() => import("../components/PDFViewerComponent"), {
   ssr: false,
   loading: () => <div className="flex h-full items-center justify-center text-white">Loading PDF...</div>,
 });
+const reportPdfModule = () => import("../components/PDFViewerComponent");
 
 const schools = getSchools();
 const initialSchool = schools[0];
 const initialClass = initialSchool ? getClassesBySchool(initialSchool.id)[0] : undefined;
-const sessionOptions = ["2025/2026", "2026/2027", "2027/2028", "2028/2029", "2029/2030", "2030/2031"];
+const sessionOptions = SESSION_OPTIONS;
 const scoreKeys = ["cw", "understanding", "creativity", "teamwork", "assignment"] as const;
 const scoreLabels: Record<(typeof scoreKeys)[number], string> = {
   cw: "Classwork",
@@ -62,7 +64,7 @@ export default function Home() {
   const [selectedSchoolId, setSelectedSchoolId] = useState(initialSchool?.id ?? "");
   const [selectedClassId, setSelectedClassId] = useState(initialClass?.id ?? "");
   const [terms, setTerms] = useState<Term[]>([]);
-  const [selectedSession, setSelectedSession] = useState(sessionOptions[0]);
+  const [selectedSession, setSelectedSession] = useState(DEFAULT_SESSION);
   const [selectedTermId, setSelectedTermId] = useState("");
   const [projects, setProjects] = useState<ManagedProject[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -71,6 +73,8 @@ export default function Home() {
   const [status, setStatus] = useState("");
   const [resetPassword, setResetPassword] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [isDownloadingClass, setIsDownloadingClass] = useState(false);
+  const [deletingStudentId, setDeletingStudentId] = useState("");
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
 
@@ -134,9 +138,7 @@ export default function Home() {
         const studentTerm = currentUser?.role === "student"
           ? nextTerms.find((term: Term) => term.id === currentUser.termId)
           : undefined;
-        const nextSession = studentTerm?.session ??
-          sessionOptions.find((session) => nextTerms.some((term: Term) => term.session === session)) ??
-          sessionOptions[0];
+        const nextSession = studentTerm?.session ?? preferredSession(nextTerms.map((term: Term) => term.session));
         const nextTermsForSession = nextTerms.filter((term: Term) => term.session === nextSession);
         setTerms(nextTerms);
         setSelectedSession(nextSession);
@@ -268,6 +270,25 @@ export default function Home() {
     setStatus(savedStudent.loginPassword ? `Saved. Student password: ${savedStudent.loginPassword}` : "Saved");
   };
 
+  const deleteStudent = async (student: Student) => {
+    if (!window.confirm(`Delete ${student.name}'s report for ${selectedTerm?.name ?? "the selected term"} (${selectedTerm?.session ?? ""})? Other term reports will be kept.`)) return;
+    setDeletingStudentId(student.id);
+    setStatus("");
+    try {
+      const response = await fetch(`/api/students?id=${encodeURIComponent(student.id)}`, { method: "DELETE" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Unable to delete student report.");
+      const nextStudents = students.filter((item) => item.id !== student.id);
+      setStudents(nextStudents);
+      if (selectedStudentId === student.id) setSelectedStudentId(nextStudents[0]?.id ?? "");
+      setStatus(`Deleted ${student.name}'s report.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Unable to delete student report.");
+    } finally {
+      setDeletingStudentId("");
+    }
+  };
+
   const resetStudentPassword = async () => {
     if (!editor || !canResetPassword) return;
     setStatus("");
@@ -291,10 +312,107 @@ export default function Home() {
 
   const credentialCsvUrl = `/api/student-credentials?schoolId=${encodeURIComponent(selectedSchoolId)}&classId=${encodeURIComponent(selectedClassId)}&termId=${encodeURIComponent(selectedTermId)}`;
 
+  const downloadClassReports = async () => {
+    if (!students.length || !selectedTerm) return;
+    setIsDownloadingClass(true);
+    setStatus("Preparing class PDFs...");
+    try {
+      const { createReportPdfBlob } = await reportPdfModule();
+      const files: { name: string; data: Uint8Array }[] = [];
+      const usedNames = new Map<string, number>();
+      const slug = (value: string) => value.normalize("NFKD").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "") || "student";
+      for (let index = 0; index < students.length; index++) {
+        const student = students[index];
+        const studentRemarks = student.remarks || generateRemark(student, student.result);
+        const reportData = {
+          schoolName: selectedSchool?.name ?? "School Name",
+          className: activeClass?.name ?? "Class Name",
+          studentName: student.name,
+          termName: selectedTerm.name,
+          session: selectedTerm.session,
+          scores: student.result,
+          remarks: studentRemarks,
+          remarkLevel: getRemarkLevel(student.result),
+          projectDefaults: {
+            projects: selectedProjects.map((project) => ({
+              id: project.id,
+              classId: selectedClassId,
+              title: project.title,
+              desc: project.desc,
+              achievement: project.achievement,
+            })),
+            images: selectedProjects.map((project) => project.image).filter(Boolean),
+          },
+        };
+        const baseName = slug(student.name);
+        const count = (usedNames.get(baseName) ?? 0) + 1;
+        usedNames.set(baseName, count);
+        const bytes = new Uint8Array(await (await createReportPdfBlob(reportData)).arrayBuffer());
+        files.push({ name: `${String(index + 1).padStart(2, "0")}-${baseName}${count > 1 ? `-${count}` : ""}.pdf`, data: bytes });
+        setStatus(`Preparing PDF ${index + 1} of ${students.length}...`);
+      }
+
+      // Store individual PDFs in a standards-compliant ZIP archive (no extra package required).
+      const crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        crcTable[n] = c >>> 0;
+      }
+      const crc32 = (bytes: Uint8Array) => {
+        let crc = 0xffffffff;
+        for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 0xff];
+        return (crc ^ 0xffffffff) >>> 0;
+      };
+      const encoder = new TextEncoder();
+      const localParts: Uint8Array[] = [];
+      const centralParts: Uint8Array[] = [];
+      let localOffset = 0;
+      const write16 = (view: DataView, offset: number, value: number) => view.setUint16(offset, value, true);
+      const write32 = (view: DataView, offset: number, value: number) => view.setUint32(offset, value, true);
+      for (const file of files) {
+        const name = encoder.encode(file.name);
+        const checksum = crc32(file.data);
+        const local = new Uint8Array(30 + name.length);
+        const localView = new DataView(local.buffer);
+        write32(localView, 0, 0x04034b50); write16(localView, 4, 20); write16(localView, 6, 0x0800);
+        write32(localView, 14, checksum); write32(localView, 18, file.data.length); write32(localView, 22, file.data.length);
+        write16(localView, 26, name.length); local.set(name, 30);
+        localParts.push(local, file.data);
+        const central = new Uint8Array(46 + name.length);
+        const centralView = new DataView(central.buffer);
+        write32(centralView, 0, 0x02014b50); write16(centralView, 4, 20); write16(centralView, 6, 20); write16(centralView, 8, 0x0800);
+        write32(centralView, 16, checksum); write32(centralView, 20, file.data.length); write32(centralView, 24, file.data.length);
+        write16(centralView, 28, name.length); write32(centralView, 42, localOffset); central.set(name, 46);
+        centralParts.push(central);
+        localOffset += local.length + file.data.length;
+      }
+      const centralSize = centralParts.reduce((total, part) => total + part.length, 0);
+      const end = new Uint8Array(22);
+      const endView = new DataView(end.buffer);
+      write32(endView, 0, 0x06054b50); write16(endView, 8, files.length); write16(endView, 10, files.length);
+      write32(endView, 12, centralSize); write32(endView, 16, localOffset);
+      const archive = new Blob([...localParts, ...centralParts, end], { type: "application/zip" });
+      const url = URL.createObjectURL(archive);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${slug(activeClass?.name ?? "class")}-${slug(selectedTerm.name)}-reports.zip`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setStatus(`Downloaded ${files.length} class reports.`);
+    } catch (error) {
+      setStatus(error instanceof Error ? `Unable to prepare class PDFs: ${error.message}` : "Unable to prepare class PDFs.");
+    } finally {
+      setIsDownloadingClass(false);
+    }
+  };
+
   const pdfPayload = {
     schoolName: selectedSchool?.name ?? "School Name",
     className: activeClass?.name ?? "Class Name",
     studentName: selectedStudent?.name || "Student Name",
+    termName: selectedTerm?.name ?? "Term",
+    session: selectedTerm?.session ?? selectedSession,
     scores: activeScores,
     remarks: activeRemarks,
     remarkLevel: getRemarkLevel(activeScores),
@@ -420,11 +538,14 @@ export default function Home() {
 
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold text-slate-900">Students</h2>
-            <span className="text-sm font-semibold text-slate-500">{status}</span>
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {canEdit ? <button type="button" onClick={downloadClassReports} disabled={!students.length || !selectedTerm || isDownloadingClass} className="rounded bg-blue-900 px-4 py-2 text-xs font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-400">{isDownloadingClass ? "Preparing PDFs..." : `Download ${students.length} PDFs (.zip)`}</button> : null}
+              <span className="text-sm font-semibold text-slate-500">{status}</span>
+            </div>
           </div>
 
           <div className="overflow-hidden rounded-md border border-slate-200 bg-white shadow-sm">
-            <div className="grid min-w-[790px] grid-cols-[1.6fr_100px_repeat(4,70px)_90px_76px] items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs font-bold uppercase text-slate-500">
+            <div className="grid min-w-[850px] grid-cols-[1.6fr_100px_repeat(4,70px)_90px_140px] items-center gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs font-bold uppercase text-slate-500">
               <span>Student</span>
               <span className="text-center">Classwork</span>
               <span className="text-center">U</span>
@@ -435,7 +556,7 @@ export default function Home() {
               <span className="text-right">Action</span>
             </div>
             <div className="overflow-x-auto">
-              <div className="min-w-[760px] divide-y divide-slate-100">
+              <div className="min-w-[850px] divide-y divide-slate-100">
                 {students.map((student) => {
                   const total = getResultTotal(student.result);
                   const isSelected = student.id === selectedStudent?.id;
@@ -443,7 +564,7 @@ export default function Home() {
                   return (
                     <div
                       key={student.id}
-                      className={`grid min-w-[790px] grid-cols-[1.6fr_100px_repeat(4,70px)_90px_76px] items-center gap-3 px-4 py-3 text-sm transition ${isSelected ? "bg-blue-50" : "bg-white hover:bg-slate-50"}`}
+                      className={`grid min-w-[850px] grid-cols-[1.6fr_100px_repeat(4,70px)_90px_140px] items-center gap-3 px-4 py-3 text-sm transition ${isSelected ? "bg-blue-50" : "bg-white hover:bg-slate-50"}`}
                     >
                       <button
                         className="min-w-0 text-left"
@@ -460,13 +581,10 @@ export default function Home() {
                       ))}
                       <span className="text-center font-bold text-blue-900">{total}/100</span>
                       {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => openEditor(student)}
-                          className="justify-self-end rounded border border-blue-200 px-3 py-1 text-sm font-semibold text-blue-800"
-                        >
-                          Edit
-                        </button>
+                        <div className="flex justify-end gap-2">
+                          <button type="button" onClick={() => openEditor(student)} className="rounded border border-blue-200 px-3 py-1 text-sm font-semibold text-blue-800">Edit</button>
+                          <button type="button" onClick={() => deleteStudent(student)} disabled={deletingStudentId === student.id} className="rounded border border-red-200 px-3 py-1 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">{deletingStudentId === student.id ? "Deleting…" : "Delete"}</button>
+                        </div>
                       )}
                     </div>
                   );

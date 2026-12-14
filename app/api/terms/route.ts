@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "../../../lib/auth";
 import { writeAuditLog } from "../../../lib/audit";
-import { createTerm, listTerms } from "../../../lib/terms";
+import { createTerm, deleteTerm, listTerms, updateTerm } from "../../../lib/terms";
 
 const jsonError = (message: string, status = 400) =>
   NextResponse.json({ error: message }, { status });
@@ -53,5 +53,45 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to add term.";
     return jsonError(message);
+  }
+}
+
+export async function PUT(request: NextRequest) {
+  try {
+    const user = await getCurrentUser();
+    if (user?.role !== "admin") return jsonError("Admin access required.", 403);
+    const payload = await request.json();
+    const term = await updateTerm(String(payload.id ?? ""), payload);
+    await writeAuditLog({
+      action: "term.update",
+      actor: user,
+      targetType: "term",
+      targetId: term.id,
+      targetName: `${term.name} ${term.session}`,
+      details: { schoolId: term.schoolId, classId: term.classId, projectIds: term.projectIds },
+    });
+    return NextResponse.json({ term });
+  } catch (error) {
+    return jsonError(error instanceof Error ? error.message : "Unable to update term.");
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const user = await getCurrentUser();
+    if (user?.role !== "admin") return jsonError("Admin access required.", 403);
+    const termId = new URL(request.url).searchParams.get("id") ?? "";
+    const term = await deleteTerm(termId);
+    await writeAuditLog({
+      action: "term.delete",
+      actor: user,
+      targetType: "term",
+      targetId: term.id,
+      targetName: `${term.name} ${term.session}`,
+      details: { schoolId: term.schoolId, classId: term.classId, projectIds: term.projectIds },
+    });
+    return NextResponse.json({ term });
+  } catch (error) {
+    return jsonError(error instanceof Error ? error.message : "Unable to delete term.");
   }
 }

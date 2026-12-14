@@ -86,3 +86,45 @@ export async function createTerm(payload: Partial<TermInput>) {
 
   return { id: result.insertedId.toString(), ...input };
 }
+
+export async function updateTerm(termId: string, payload: Partial<TermInput>) {
+  if (!ObjectId.isValid(termId)) throw new Error("Invalid term id.");
+  const input = normalizeTermInput(payload);
+  const collection = await termsCollection();
+  const _id = new ObjectId(termId);
+  const existing = await collection.findOne({ _id });
+  if (!existing) throw new Error("Term not found.");
+  const changingRecordScope = existing.schoolId !== input.schoolId || existing.classId !== input.classId || existing.session !== input.session;
+  if (changingRecordScope) {
+    const db = await getDb();
+    const [resultCount, legacyCount] = await Promise.all([
+      db.collection("results").countDocuments({ termId }),
+      db.collection("students").countDocuments({ termId }),
+    ]);
+    if (resultCount || legacyCount) {
+      throw new Error("School, class, or session cannot be changed while student records are linked to this term.");
+    }
+  }
+  const result = await collection.updateOne({ _id }, { $set: { ...input, updatedAt: new Date() } });
+  if (!result.matchedCount) throw new Error("Term not found.");
+  return { id: termId, ...input };
+}
+
+export async function deleteTerm(termId: string) {
+  if (!ObjectId.isValid(termId)) throw new Error("Invalid term id.");
+  const db = await getDb();
+  const collection = await termsCollection();
+  const term = await collection.findOne({ _id: new ObjectId(termId) });
+  if (!term) throw new Error("Term not found.");
+
+  const [resultCount, legacyCount] = await Promise.all([
+    db.collection("results").countDocuments({ termId }),
+    db.collection("students").countDocuments({ termId }),
+  ]);
+  if (resultCount || legacyCount) {
+    throw new Error(`Cannot delete this term while it has ${resultCount + legacyCount} linked student record(s).`);
+  }
+
+  await collection.deleteOne({ _id: term._id });
+  return serializeTerm(term);
+}

@@ -82,7 +82,7 @@ const ScoreChart = ({ scores }) => {
 };
 
 export const ReportDocument = ({ data }) => {
-  const { schoolName, studentName, className, scores, remarks, projectDefaults } = data;
+  const { schoolName, studentName, className, termName, session, scores, remarks, projectDefaults } = data;
   const totalScore = Object.values(scores).reduce((a, b) => a + Number(b), 0);
 
   return (
@@ -93,7 +93,8 @@ export const ReportDocument = ({ data }) => {
         
         <View style={styles.header}>
           <Text style={styles.mainTitle}>YOUNG EMPOWERED PROGRAMMER (YEP)</Text>
-          <Text style={styles.subTitle}>SECOND TERM ASSESSMENT REPORT FOR {schoolName.toUpperCase()}</Text>
+          <Text style={styles.subTitle}>{(termName || "TERM").toUpperCase()} ASSESSMENT REPORT FOR {schoolName.toUpperCase()}</Text>
+          <Text style={styles.subTitle}>ACADEMIC SESSION: {session || "SESSION"}</Text>
           <View style={styles.studentInfoRow}>
             <Text style={styles.studentInfoText}>NAME: {studentName.toUpperCase()}</Text>
             <Text style={styles.studentInfoText}>CLASS: {className.toUpperCase()}</Text>

@@ -366,6 +366,52 @@ export async function updateAdvancedStudent(resultId: string, payload: Partial<A
   return student;
 }
 
+export async function deleteAdvancedStudentResult(resultId: string) {
+  if (!ObjectId.isValid(resultId)) throw new Error("Invalid result id.");
+
+  await ensureAdvancedIndexes();
+  const db = await getDb();
+  const resultCollection = db.collection<TermResultDocument>("results");
+  const result = await resultCollection.findOne({ _id: new ObjectId(resultId) });
+  if (!result) throw new Error("Student result not found.");
+
+  const profileCollection = db.collection<StudentProfileDocument>("studentProfiles");
+  const enrollmentCollection = db.collection<EnrollmentDocument>("enrollments");
+  const profile = await profileCollection.findOne({ _id: result.studentProfileId });
+  const enrollment = await enrollmentCollection.findOne({ _id: result.enrollmentId });
+
+  await resultCollection.deleteOne({ _id: result._id });
+  if (result.legacyStudentId && ObjectId.isValid(result.legacyStudentId)) {
+    await db.collection("students").deleteOne({ _id: new ObjectId(result.legacyStudentId) });
+  }
+  await db.collection("studentCredentials").deleteMany({ resultId: resultId });
+
+  if (enrollment?._id) {
+    const remainingEnrollmentResults = await resultCollection.countDocuments({ enrollmentId: enrollment._id });
+    if (remainingEnrollmentResults === 0) {
+      await enrollmentCollection.deleteOne({ _id: enrollment._id });
+    }
+  }
+
+  if (profile?._id) {
+    const [remainingResults, remainingEnrollments] = await Promise.all([
+      resultCollection.countDocuments({ studentProfileId: profile._id }),
+      enrollmentCollection.countDocuments({ studentProfileId: profile._id }),
+    ]);
+    if (remainingResults === 0 && remainingEnrollments === 0) {
+      await profileCollection.deleteOne({ _id: profile._id });
+    }
+  }
+
+  return {
+    id: resultId,
+    name: profile?.name ?? "Student",
+    schoolId: result.schoolId,
+    classId: result.classId,
+    termId: result.termId,
+  };
+}
+
 export async function resetAdvancedStudentPassword(id: string) {
   if (!ObjectId.isValid(id)) throw new Error("Invalid student id.");
 

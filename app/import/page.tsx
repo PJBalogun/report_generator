@@ -6,11 +6,13 @@ import { useRouter } from "next/navigation";
 import {
   Gender,
   Result,
+  Student,
   Term,
   getClassesBySchool,
   getSchools,
 } from "../../lib/database";
 import { SessionUser } from "../../lib/auth-types";
+import { DEFAULT_SESSION, preferredSession, SESSION_OPTIONS } from "../../lib/session-options";
 
 const schools = getSchools();
 const firstSchool = schools[0];
@@ -18,14 +20,7 @@ const firstClass = firstSchool
   ? getClassesBySchool(firstSchool.id)[0]
   : undefined;
 
-const sessionOptions = [
-  "2025/2026",
-  "2026/2027",
-  "2027/2028",
-  "2028/2029",
-  "2029/2030",
-  "2030/2031",
-];
+const sessionOptions = SESSION_OPTIONS;
 
 const inputClass =
   "w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-700 focus:ring-2 focus:ring-blue-100";
@@ -45,8 +40,11 @@ type BulkStudent = {
 type ImportResult = {
   name: string;
   success: boolean;
+  action?: "added" | "updated";
   error?: string;
 };
+
+const normalizeStudentName = (name: string) => name.trim().replace(/\s+/g, " ").toLocaleLowerCase();
 
 const exampleJson = `[
   {
@@ -80,10 +78,19 @@ export default function AddStudentPage() {
   const [classId, setClassId] = useState(firstClass?.id ?? "");
 
   const [terms, setTerms] = useState<Term[]>([]);
-  const [selectedSession, setSelectedSession] = useState(sessionOptions[0]);
+  const [selectedSession, setSelectedSession] = useState(DEFAULT_SESSION);
   const [termId, setTermId] = useState("");
 
   const [jsonInput, setJsonInput] = useState("");
+  const [namesInput, setNamesInput] = useState("");
+  const [defaultGender, setDefaultGender] = useState<Gender>("Female");
+  const [nameOnlyResults, setNameOnlyResults] = useState<Result>({
+    cw: 0,
+    understanding: 0,
+    creativity: 0,
+    teamwork: 0,
+    assignment: 0,
+  });
 
   const [status, setStatus] = useState("");
   const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
@@ -153,12 +160,7 @@ export default function AddStudentPage() {
       .then((data) => {
         const nextTerms = data.terms ?? [];
 
-        const nextSession =
-          sessionOptions.find((session) =>
-            nextTerms.some(
-              (term: Term) => term.session === session
-            )
-          ) ?? sessionOptions[0];
+        const nextSession = preferredSession(nextTerms.map((term: Term) => term.session));
 
         const nextTermsForSession = nextTerms.filter(
           (term: Term) => term.session === nextSession
@@ -293,21 +295,34 @@ export default function AddStudentPage() {
    * ---------------------------------------------------------
    */
 
+  const loadExistingStudents = async () => {
+    const params = new URLSearchParams({ schoolId, classId, termId });
+    const response = await fetch(`/api/students?${params}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error ?? "Unable to check existing students.");
+    return new Map<string, Student>(
+      (data.students as Student[]).map((existing) => [normalizeStudentName(existing.name), existing]),
+    );
+  };
+
   const handleSubmit = async (
-    student: BulkStudent
+    student: BulkStudent,
+    existingByName: Map<string, Student>,
   ): Promise<ImportResult> => {
     try {
+      const existing = existingByName.get(normalizeStudentName(student.name));
       const response = await fetch("/api/students", {
-        method: "POST",
+        method: existing ? "PUT" : "POST",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
+          ...(existing ? { id: existing.id } : {}),
           schoolId,
           classId,
           termId,
           name: student.name,
-          gender: student.gender,
+          gender: existing ? existing.gender : student.gender,
           result: student.result,
         }),
       });
@@ -322,9 +337,13 @@ export default function AddStudentPage() {
         };
       }
 
+      const savedStudent = data.student as Student | undefined;
+      if (savedStudent) existingByName.set(normalizeStudentName(savedStudent.name), savedStudent);
+
       return {
         name: student.name,
         success: true,
+        action: existing ? "updated" : "added",
       };
     } catch (error) {
       return {
@@ -379,6 +398,14 @@ export default function AddStudentPage() {
       return;
     }
 
+    let existingByName: Map<string, Student>;
+    try {
+      existingByName = await loadExistingStudents();
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Unable to check existing students.");
+      return;
+    }
+
     setIsImporting(true);
 
     setProgress({
@@ -395,7 +422,7 @@ export default function AddStudentPage() {
     for (let i = 0; i < students.length; i++) {
       const student = students[i];
 
-      const result = await handleSubmit(student);
+      const result = await handleSubmit(student, existingByName);
 
       results.push(result);
 
@@ -412,14 +439,14 @@ export default function AddStudentPage() {
     const successful = results.filter(
       (result) => result.success
     ).length;
+    const updated = results.filter((result) => result.success && result.action === "updated").length;
+    const added = successful - updated;
 
     const failed = results.length - successful;
 
         if (failed === 0) {
         setStatus(
-            `Successfully imported ${successful} student${
-            successful === 1 ? "" : "s"
-            }.`
+            `Import complete: ${added} added, ${updated} existing student${updated === 1 ? "" : "s"} updated.`
         );
         setJsonInput(""); // Clears the JSON textarea on complete success
         } else {
@@ -427,6 +454,53 @@ export default function AddStudentPage() {
             `Import completed: ${successful} succeeded, ${failed} failed.`
         );
         }
+  };
+
+  const downloadNamesTemplate = () => {
+    const csv = "name,gender\r\n\"Student name\",Female\r\n";
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "student-names-template.csv";
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleNamesSubmit = async () => {
+    setStatus("");
+    setImportResults([]);
+    if (!termId) {
+      setStatus("Create or select a term before importing students.");
+      return;
+    }
+    const names = [...new Set(namesInput.split(/[\n,;\t]+/).map((name) => name.trim()).filter(Boolean))];
+    if (names.length === 0) {
+      setStatus("Paste one student name per line first.");
+      return;
+    }
+    let existingByName: Map<string, Student>;
+    try {
+      existingByName = await loadExistingStudents();
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "Unable to check existing students.");
+      return;
+    }
+    setIsImporting(true);
+    setProgress({ current: 0, total: names.length });
+    const results: ImportResult[] = [];
+    for (let index = 0; index < names.length; index++) {
+      const result = await handleSubmit({ name: names[index], gender: defaultGender, result: nameOnlyResults }, existingByName);
+      results.push(result);
+      setImportResults([...results]);
+      setProgress({ current: index + 1, total: names.length });
+    }
+    setIsImporting(false);
+    const successful = results.filter((result) => result.success).length;
+    const updated = results.filter((result) => result.success && result.action === "updated").length;
+    const added = successful - updated;
+    const failed = results.length - successful;
+    setStatus(failed ? `Import completed: ${added} added, ${updated} updated, ${failed} failed.` : `Import complete: ${added} added, ${updated} existing student${updated === 1 ? "" : "s"} updated.`);
+    if (failed === 0) setNamesInput("");
   };
 
   /*
@@ -587,6 +661,41 @@ export default function AddStudentPage() {
             </div>
           </section>
 
+          <section className="rounded-md border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-blue-900">Bulk add names only</h2>
+                <p className="text-sm text-slate-500">For Year 6 or another selected class. Paste one name per line; records start with zero scores.</p>
+              </div>
+              <button type="button" onClick={downloadNamesTemplate} className="rounded border border-slate-300 px-3 py-2 text-sm font-semibold text-blue-800 hover:bg-slate-50">Download CSV template</button>
+            </div>
+            <div className="grid gap-4 md:grid-cols-[220px_1fr]">
+              <div>
+                <label className="mb-1 block text-sm font-semibold">Default gender</label>
+                <select className={selectClass} value={defaultGender} onChange={(event) => setDefaultGender(event.target.value as Gender)} disabled={isImporting}>
+                  <option>Female</option><option>Male</option>
+                </select>
+                <p className="mt-2 text-xs text-slate-500">Use a separate import for students with a different gender.</p>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-semibold">Student names</label>
+                <textarea value={namesInput} onChange={(event) => setNamesInput(event.target.value)} disabled={isImporting} placeholder={"Amina Yusuf\nChinedu Okafor\nGrace Bello"} className="min-h-36 w-full rounded-md border border-slate-300 p-3 text-sm outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100" />
+              </div>
+            </div>
+            <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 p-4">
+              <p className="mb-3 text-sm font-semibold text-amber-900">Starting scores (each from 0 to 20)</p>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                {([ ["cw", "Classwork"], ["understanding", "Understanding"], ["creativity", "Creativity"], ["teamwork", "Teamwork"], ["assignment", "Assignment"] ] as const).map(([key, label]) => (
+                  <label key={key} className="text-xs font-semibold text-slate-700">{label}<input type="number" min="0" max="20" className="mt-1 h-10 w-full rounded border border-slate-300 px-2 text-sm" value={nameOnlyResults[key]} disabled={isImporting} onChange={(event) => setNameOnlyResults((current) => ({ ...current, [key]: Math.max(0, Math.min(20, Number(event.target.value))) }))} /></label>
+                ))}
+              </div>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-slate-500">CSV is a fillable template for names and gender. Paste names above to add the selected group.</p>
+              <button type="button" onClick={handleNamesSubmit} disabled={isImporting} className="rounded bg-blue-900 px-5 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:bg-gray-400">{isImporting ? `Importing ${progress.current}/${progress.total}...` : "Add Names in Bulk"}</button>
+            </div>
+          </section>
+
           {/* JSON INPUT */}
 
           <section className="rounded-md border border-slate-200 bg-white p-6 shadow-sm">
@@ -598,7 +707,7 @@ export default function AddStudentPage() {
                 </h2>
 
                 <p className="text-sm text-slate-500">
-                  Each object must contain name, gender and result.
+              Existing names in the selected class and term have scores updated; their saved name and gender are kept. New names are added with the imported gender.
                 </p>
               </div>
 
@@ -724,7 +833,7 @@ export default function AddStudentPage() {
 
                 {latestResult.success ? (
                 <span className="rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-700">
-                    Success
+                    {latestResult.action === "updated" ? "Updated existing student" : "Added new student"}
                 </span>
                 ) : (
                 <div className="text-right">

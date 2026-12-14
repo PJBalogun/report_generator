@@ -13,11 +13,12 @@ import {
   getSchools,
 } from "../../lib/database";
 import { termNameOptions } from "../../lib/term-options";
+import { DEFAULT_SESSION, SESSION_OPTIONS } from "../../lib/session-options";
 
 const schools = getSchools();
 const firstSchool = schools[0];
 const firstClass = firstSchool ? getClassesBySchool(firstSchool.id)[0] : undefined;
-const sessionOptions = ["2025/2026", "2026/2027", "2027/2028", "2028/2029", "2029/2030", "2030/2031"];
+const sessionOptions = SESSION_OPTIONS;
 const inputClass =
   "h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-800 shadow-sm outline-none transition placeholder:text-slate-400 focus:border-blue-700 focus:ring-2 focus:ring-blue-100";
 const selectClass =
@@ -28,7 +29,7 @@ export default function TermsPage() {
   const [schoolId, setSchoolId] = useState(firstSchool?.id ?? "");
   const [classId, setClassId] = useState(firstClass?.id ?? "");
   const [name, setName] = useState<(typeof termNameOptions)[number]>("First Term");
-  const [session, setSession] = useState("2025/2026");
+  const [session, setSession] = useState(DEFAULT_SESSION);
   const [projectIds, setProjectIds] = useState<string[]>([]);
   const [projects, setProjects] = useState<ManagedProject[]>([]);
   const [terms, setTerms] = useState<Term[]>([]);
@@ -37,6 +38,7 @@ export default function TermsPage() {
   const [selectedSession, setSelectedSession] = useState("all");
   const [status, setStatus] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [editingTermId, setEditingTermId] = useState("");
 
   const classes = useMemo(() => getClassesBySchool(schoolId), [schoolId]);
 
@@ -107,9 +109,9 @@ export default function TermsPage() {
     setIsSaving(true);
 
     const response = await fetch("/api/terms", {
-      method: "POST",
+      method: editingTermId ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ schoolId, classId, name, session, projectIds }),
+      body: JSON.stringify({ ...(editingTermId ? { id: editingTermId } : {}), schoolId, classId, name, session, projectIds }),
     });
     const data = await response.json();
     setIsSaving(false);
@@ -121,9 +123,48 @@ export default function TermsPage() {
 
     setName("First Term");
     setProjectIds([]);
-    setTerms((previous) => [data.term, ...previous]);
+    setEditingTermId("");
+    setTerms((previous) => editingTermId
+      ? previous.map((term) => term.id === data.term.id ? data.term : term)
+      : [data.term, ...previous]);
     setCleanupTermId(data.term.id);
-    setStatus("Term saved");
+    setStatus(editingTermId ? "Term updated" : "Term saved");
+  };
+
+  const startEditingTerm = (term: Term) => {
+    setSchoolId(term.schoolId);
+    setClassId(term.classId);
+    setName(term.name as (typeof termNameOptions)[number]);
+    setSession(term.session);
+    setProjectIds(term.projectIds);
+    setEditingTermId(term.id);
+    setStatus("Editing saved term");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const duplicateTerm = (term: Term) => {
+    setSchoolId(term.schoolId);
+    setClassId(term.classId);
+    setName(term.name as (typeof termNameOptions)[number]);
+    setSession(term.session);
+    setProjectIds([...term.projectIds]);
+    setEditingTermId("");
+    setStatus("Term details copied. Save to create a duplicate.");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const removeTerm = async (term: Term) => {
+    if (!window.confirm(`Delete ${term.name} (${term.session}) for ${getClassById(term.classId)?.name ?? "this class"}? Terms with student records cannot be deleted.`)) return;
+    const response = await fetch(`/api/terms?id=${encodeURIComponent(term.id)}`, { method: "DELETE" });
+    const data = await response.json();
+    if (!response.ok) {
+      setStatus(data.error ?? "Unable to delete term.");
+      return;
+    }
+    setTerms((previous) => previous.filter((item) => item.id !== term.id));
+    if (cleanupTermId === term.id) setCleanupTermId(terms.find((item) => item.id !== term.id)?.id ?? "");
+    if (editingTermId === term.id) setEditingTermId("");
+    setStatus(`${term.name} deleted`);
   };
 
   const assignLegacyStudents = async () => {
@@ -166,7 +207,7 @@ export default function TermsPage() {
         <div className="grid gap-6 lg:grid-cols-[460px_1fr]">
           <form onSubmit={handleSubmit} className="grid gap-5 rounded-md border border-slate-200 bg-white p-6 shadow-sm">
             <div className="border-b border-slate-100 pb-4">
-              <h2 className="text-lg font-bold text-slate-900">Create Term</h2>
+              <h2 className="text-lg font-bold text-slate-900">{editingTermId ? "Edit Term" : "Create Term"}</h2>
               <p className="text-sm text-slate-500">Bind a school/class term to the projects used in the report.</p>
             </div>
             <div>
@@ -251,9 +292,10 @@ export default function TermsPage() {
                 className="h-10 rounded-md bg-blue-900 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 disabled:bg-gray-400"
                 disabled={isSaving}
               >
-                {isSaving ? "Saving..." : "Save Term"}
+                {isSaving ? "Saving..." : editingTermId ? "Save Changes" : "Save Term"}
               </button>
             </div>
+            {editingTermId ? <button type="button" className="text-sm font-semibold text-slate-600 underline" onClick={() => { setEditingTermId(""); setName("First Term"); setProjectIds([]); setStatus(""); }}>Cancel edit</button> : null}
           </form>
 
           <section className="grid content-start gap-3">
@@ -327,7 +369,14 @@ export default function TermsPage() {
                 <p className="text-sm text-slate-500">
                   {getSchoolById(term.schoolId)?.name} / {getClassById(term.classId)?.name}
                 </p>
-                <p className="mt-2 text-sm font-semibold text-blue-800">{term.projectIds.length} selected projects</p>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-sm font-semibold text-blue-800">{term.projectIds.length} selected projects</p>
+                  <div className="flex gap-2">
+                    <button type="button" className="rounded border border-blue-200 px-3 py-1 text-xs font-semibold text-blue-800" onClick={() => startEditingTerm(term)}>Edit</button>
+                    <button type="button" className="rounded border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-700" onClick={() => duplicateTerm(term)}>Duplicate</button>
+                    <button type="button" className="rounded border border-red-200 px-3 py-1 text-xs font-semibold text-red-700" onClick={() => removeTerm(term)}>Delete</button>
+                  </div>
+                </div>
               </article>
             ))}
 

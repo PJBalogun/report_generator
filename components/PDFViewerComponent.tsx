@@ -1,5 +1,5 @@
 'use client';
-import { PDFDownloadLink, PDFViewer } from '@react-pdf/renderer';
+import { PDFDownloadLink, PDFViewer, pdf } from '@react-pdf/renderer';
 import { ReportDocument } from './ReportDocument';
 import { RemarkLevel, Result } from '../lib/database';
 
@@ -7,6 +7,8 @@ type PDFViewerData = {
   schoolName: string;
   className: string;
   studentName: string;
+  termName: string;
+  session: string;
   scores: Result;
   remarks: string;
   remarkLevel: RemarkLevel;
@@ -52,4 +54,8 @@ export default function PDFViewerComponent({ data }: { data: PDFViewerData }) {
       </PDFViewer>
     </div>
   );
+}
+
+export async function createReportPdfBlob(data: PDFViewerData): Promise<Blob> {
+  return pdf(<ReportDocument data={data} />).toBlob();
 }

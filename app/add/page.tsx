@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Gender, Result, Term, getClassesBySchool, getSchools } from "../../lib/database";
 import { SessionUser } from "../../lib/auth-types";
+import { DEFAULT_SESSION, preferredSession, SESSION_OPTIONS } from "../../lib/session-options";
 
 const schools = getSchools();
 const firstSchool = schools[0];
@@ -17,7 +18,7 @@ const scoreLabels: Record<(typeof scoreKeys)[number], string> = {
   teamwork: "Teamwork",
   assignment: "Assignment",
 };
-const sessionOptions = ["2025/2026", "2026/2027", "2027/2028", "2028/2029", "2029/2030", "2030/2031"];
+const sessionOptions = SESSION_OPTIONS;
 
 type ResultForm = Record<keyof Result, string>;
 
@@ -39,7 +40,7 @@ export default function AddStudentPage() {
   const [schoolId, setSchoolId] = useState(firstSchool?.id ?? "");
   const [classId, setClassId] = useState(firstClass?.id ?? "");
   const [terms, setTerms] = useState<Term[]>([]);
-  const [selectedSession, setSelectedSession] = useState(sessionOptions[0]);
+  const [selectedSession, setSelectedSession] = useState(DEFAULT_SESSION);
   const [termId, setTermId] = useState("");
   const [name, setName] = useState("");
   const [gender, setGender] = useState<Gender>("Female");
@@ -80,9 +81,7 @@ export default function AddStudentPage() {
       .then((response) => response.json())
       .then((data) => {
         const nextTerms = data.terms ?? [];
-        const nextSession =
-          sessionOptions.find((session) => nextTerms.some((term: Term) => term.session === session)) ??
-          sessionOptions[0];
+        const nextSession = preferredSession(nextTerms.map((term: Term) => term.session));
         const nextTermsForSession = nextTerms.filter((term: Term) => term.session === nextSession);
         setTerms(nextTerms);
         setSelectedSession(nextSession);

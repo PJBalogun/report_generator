@@ -4,6 +4,7 @@ import { writeAuditLog } from "../../../lib/audit";
 import { saveStudentCredential } from "../../../lib/student-credentials";
 import {
   createAdvancedStudent,
+  deleteAdvancedStudentResult,
   getAdvancedStudentByResultId,
   getLatestAdvancedStudentForProfile,
   listAdvancedStudents,
@@ -140,5 +141,38 @@ export async function PUT(request: NextRequest) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to update student.";
     return jsonError(message);
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const user = await getCurrentUser();
+    if (!user) return jsonError("Login required.", 401);
+    if (user.role === "student") return jsonError("Students cannot delete records.", 403);
+
+    const resultId = new URL(request.url).searchParams.get("id") ?? "";
+    const existingStudent = await getAdvancedStudentByResultId(resultId);
+    if (!existingStudent) return jsonError("Student not found.", 404);
+    if (user.role === "teacher" && existingStudent.schoolId !== user.schoolId) {
+      return jsonError("You can only delete students in your school.", 403);
+    }
+
+    const deleted = await deleteAdvancedStudentResult(resultId);
+    await writeAuditLog({
+      action: "student.delete",
+      actor: user,
+      targetType: "student",
+      targetId: deleted.id,
+      targetName: deleted.name,
+      details: {
+        schoolId: deleted.schoolId,
+        classId: deleted.classId,
+        termId: deleted.termId,
+      },
+    });
+    return NextResponse.json({ deleted });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unable to delete student.";
+    return jsonError(message, 500);
   }
 }
